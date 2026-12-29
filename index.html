@@ -80,9 +80,10 @@
 
 <section class="board" aria-label="লিডারবোর্ড">
   <h2>🏆 লিডারবোর্ড</h2>
-  <p class="note">সেরা ১০ স্কোর — এই ডিভাইসের ব্রাউজারে সেভ থাকে</p>
+  <p class="note" id="boardNote">সেরা ১০ স্কোর — এই ডিভাইসের ব্রাউজারে সেভ থাকে</p>
   <ol id="boardList"></ol>
   <p class="empty" id="boardEmpty">এখনো কোনো স্কোর নেই। খেলা শেষ করে নাম দিয়ে প্রথম স্কোরটা সেভ করো!</p>
+  <button class="clear" id="refreshBoardBtn" type="button">↻ রিফ্রেশ করো</button>
   <button class="clear" id="clearBoardBtn" type="button">লিডারবোর্ড মুছে ফেলো</button>
 </section>
 
@@ -104,6 +105,16 @@ let score=0, lives=3, level=1, running=false, paused=false, waiting=true, gameOv
 let best = +(localStorage.getItem('neon-breaker-best')||0);
 let scoreSaved=false, lastSavedId=null;
 const BOARD_KEY='neon-breaker-leaderboard';
+// Global leaderboard (Supabase). Fill these two public values to switch
+// from the local board to the shared global board. The anon/publishable
+// key is safe to expose: row-level security limits it to reading scores
+// and inserting one well-formed score.
+const SUPABASE={url:'https://igudradahxpmgeoyddkg.supabase.co',anonKey:'sb_publishable_1CYPwhOeouVNUXSdnBBbNw_hEcdTcEP'};
+const globalEnabled=()=>!!(SUPABASE.url&&SUPABASE.anonKey);
+const sbHeaders=()=>SUPABASE.anonKey.startsWith('sb_publishable_')
+  ? {apikey:SUPABASE.anonKey,'Content-Type':'application/json'}
+  : {apikey:SUPABASE.anonKey,Authorization:'Bearer '+SUPABASE.anonKey,'Content-Type':'application/json'};
+let globalRows=null;
 function loadBoard(){
   try{
     const rows=JSON.parse(localStorage.getItem(BOARD_KEY)||'[]');
@@ -111,10 +122,15 @@ function loadBoard(){
   }catch(e){ return []; }
 }
 function renderBoard(){
-  const rows=loadBoard().sort((a,b)=>b.score-a.score||a.date-b.date).slice(0,10);
+  const source=(globalEnabled()&&globalRows)?globalRows:loadBoard();
+  const rows=[...source].sort((a,b)=>b.score-a.score||a.date-b.date).slice(0,10);
   const list=$('boardList'); list.textContent='';
+  $('boardNote').textContent=globalEnabled()
+    ? '🌍 গ্লোবাল লিডারবোর্ড — সবার সেরা ১০ স্কোর'
+    : 'সেরা ১০ স্কোর — এই ডিভাইসের ব্রাউজারে সেভ থাকে';
   $('boardEmpty').style.display=rows.length?'none':'block';
-  $('clearBoardBtn').style.display=rows.length?'block':'none';
+  $('clearBoardBtn').style.display=(!globalEnabled()&&rows.length)?'block':'none';
+  $('refreshBoardBtn').style.display=globalEnabled()?'block':'none';
   const medals=['🥇','🥈','🥉'];
   rows.forEach((r,i)=>{
     const li=document.createElement('li');
@@ -127,7 +143,20 @@ function renderBoard(){
     li.append(rank,who,meta,pts); list.appendChild(li);
   });
 }
-function saveToBoard(){
+async function fetchGlobalBoard(){
+  if(!globalEnabled()) return;
+  try{
+    const res=await fetch(`${SUPABASE.url}/rest/v1/scores?select=id,name,score,level,created_at&order=score.desc,created_at.asc&limit=10`,{headers:sbHeaders()});
+    if(!res.ok) throw new Error('Supabase '+res.status);
+    const data=await res.json();
+    globalRows=data.map(r=>({
+      id:r.id, name:r.name||'খেলোয়াড়', score:+r.score||0,
+      level:+r.level||1, date:r.created_at?Date.parse(r.created_at):Date.now()
+    }));
+  }catch(e){ globalRows=null; }
+  renderBoard();
+}
+async function saveToBoard(){
   if(scoreSaved||score<=0) return;
   const name=($('playerName').value||'').trim().slice(0,20)||'খেলোয়াড়';
   localStorage.setItem('neon-breaker-player',name);
@@ -137,9 +166,32 @@ function saveToBoard(){
   localStorage.setItem(BOARD_KEY,JSON.stringify(rows.slice(0,50)));
   lastSavedId=entry.id; scoreSaved=true;
   $('nameForm').classList.remove('show');
-  const rank=rows.findIndex(r=>r.id===entry.id)+1;
-  $('ovText').textContent='সেভ হয়েছে! তুমি লিডারবোর্ডে #'+rank+' নম্বরে আছো, স্কোর '+score+'।';
-  renderBoard(); beep(990,.15,'square');
+  let rank=rows.findIndex(r=>r.id===entry.id)+1;
+  if(globalEnabled()){
+    $('ovText').textContent='গ্লোবাল লিডারবোর্ডে সেভ হচ্ছে…';
+    try{
+      const res=await fetch(`${SUPABASE.url}/rest/v1/scores`,{
+        method:'POST',
+        headers:{...sbHeaders(),Prefer:'return=representation'},
+        body:JSON.stringify({name,score,level})
+      });
+      if(!res.ok) throw new Error('Supabase '+res.status);
+      const inserted=await res.json();
+      lastSavedId=inserted[0]?.id??lastSavedId;
+      await fetchGlobalBoard();
+      const gr=(globalRows||[]).findIndex(r=>r.id===lastSavedId)+1;
+      $('ovText').textContent=gr>0
+        ? 'সেভ হয়েছে! তুমি গ্লোবাল লিডারবোর্ডে #'+gr+' নম্বরে আছো, স্কোর '+score+'।'
+        : 'গ্লোবাল লিডারবোর্ডে সেভ হয়েছে! স্কোর '+score+' — সেরা ১০-এ উঠতে আরও স্কোর লাগবে।';
+    }catch(e){
+      $('ovText').textContent='গ্লোবাল সেভ হয়নি, তবে এই ডিভাইসে সেভ হয়েছে। তুমি লোকাল লিডারবোর্ডে #'+rank+' নম্বরে আছো।';
+      globalRows=null; renderBoard();
+    }
+  }else{
+    $('ovText').textContent='সেভ হয়েছে! তুমি লিডারবোর্ডে #'+rank+' নম্বরে আছো, স্কোর '+score+'।';
+    renderBoard();
+  }
+  beep(990,.15,'square');
   document.querySelector('.board').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 let particles=[], bricks=[], shake=0;
@@ -363,6 +415,7 @@ $('pauseBtn').addEventListener('click',togglePause);
 $('resetBtn').addEventListener('click',()=>{ newGame(); running=false; showOverlay('নতুন খেলা','স্কোর আর লেভেল রিসেট হয়েছে। প্রস্তুত?','▶ খেলা শুরু করো'); });
 $('soundBtn').addEventListener('click',e=>{ soundOn=!soundOn; e.target.textContent=soundOn?'🔊 সাউন্ড: চালু':'🔇 সাউন্ড: বন্ধ'; });
 $('saveScoreBtn').addEventListener('click',saveToBoard);
+$('refreshBoardBtn').addEventListener('click',fetchGlobalBoard);
 $('playerName').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); saveToBoard(); } });
 $('clearBoardBtn').addEventListener('click',()=>{
   if(confirm('লিডারবোর্ডের সব স্কোর মুছে ফেলবে?')){
@@ -371,6 +424,7 @@ $('clearBoardBtn').addEventListener('click',()=>{
 });
 
 newGame();
+fetchGlobalBoard();
 loop();
 </script>
 </body>
