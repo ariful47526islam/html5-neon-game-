@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Neon Breaker — HTML5 Game</title>
+<meta name="description" content="HTML5 Canvas দিয়ে তৈরি একটি নিয়ন ব্রেকআউট ভিডিও গেম। কীবোর্ড, মাউস ও টাচে খেলুন।">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{--bg:#070714;--panel:#12122b;--neon:#00f5d4;--pink:#f15bb5;--yellow:#fee440;--blue:#00bbf9;--text:#f4f4ff;--muted:#a7a7c9}
+  body{min-height:100vh;background:radial-gradient(1000px 600px at 50% -10%,#2a1a5e 0%,var(--bg) 60%);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;display:flex;flex-direction:column;align-items:center;padding:16px 12px 28px}
+  h1{font-size:clamp(28px,6vw,44px);letter-spacing:2px;text-transform:uppercase;background:linear-gradient(90deg,var(--neon),var(--blue),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 32px rgba(0,245,212,.15)}
+  .sub{color:var(--muted);margin:4px 0 14px;font-size:15px;text-align:center}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
+  .chip{background:var(--panel);border:1px solid #2c2c55;border-radius:12px;padding:8px 16px;font-size:15px;min-width:104px;text-align:center}
+  .chip b{display:block;font-size:20px;color:var(--neon)}
+  .chip:nth-child(2) b{color:var(--yellow)} .chip:nth-child(3) b{color:var(--pink)} .chip:nth-child(4) b{color:var(--blue)}
+  .wrap{position:relative;width:min(960px,100%)}
+  canvas{display:block;width:100%;aspect-ratio:16/10;background:#0b0b20;border:2px solid #2c2c55;border-radius:16px;box-shadow:0 0 40px rgba(0,187,249,.25),0 18px 50px rgba(0,0,0,.5);touch-action:none;cursor:pointer}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(7,7,20,.72);backdrop-filter:blur(3px);border-radius:16px;text-align:center;padding:20px}
+  .overlay.hidden{display:none}
+  .overlay h2{font-size:clamp(24px,5vw,38px)}
+  .overlay p{color:var(--muted);max-width:520px;line-height:1.6}
+  button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:13px 34px;font-size:17px;cursor:pointer;color:#06121a;background:linear-gradient(90deg,var(--neon),var(--blue));box-shadow:0 0 24px rgba(0,245,212,.45);transition:transform .15s}
+  button:hover{transform:translateY(-2px) scale(1.03)}
+  .controls{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+  .controls button{padding:10px 22px;font-size:15px;background:var(--panel);color:var(--text);border:1px solid #2c2c55;box-shadow:none}
+  .help{color:var(--muted);margin-top:14px;font-size:14px;text-align:center;line-height:1.7}
+  kbd{background:#1d1d3d;border:1px solid #38386a;border-bottom-width:3px;border-radius:6px;padding:1px 7px;font-family:inherit}
+  footer{margin-top:18px;color:#6d6d96;font-size:13px}
+</style>
+</head>
+<body>
+<h1>Neon Breaker</h1>
+<p class="sub">HTML5 Canvas গেম — সব ইট ভেঙে পরের লেভেলে যাও!</p>
+
+<div class="hud">
+  <div class="chip">স্কোর<b id="score">0</b></div>
+  <div class="chip">সেরা স্কোর<b id="best">0</b></div>
+  <div class="chip">জীবন<b id="lives">❤❤❤</b></div>
+  <div class="chip">লেভেল<b id="level">1</b></div>
+</div>
+
+<div class="wrap">
+  <canvas id="game" width="960" height="600"></canvas>
+  <div class="overlay" id="overlay">
+    <h2 id="ovTitle">খেলতে প্রস্তুত?</h2>
+    <p id="ovText">প্যাডেল দিয়ে বল ঠেকাও, রঙিন ইটগুলো ভাঙো। বল নিচে পড়ে গেলে একটা জীবন যাবে। লেভেল বাড়লে বলের গতি বাড়বে!</p>
+    <button id="startBtn">▶ খেলা শুরু করো</button>
+  </div>
+</div>
+
+<div class="controls">
+  <button id="pauseBtn">⏸ বিরতি</button>
+  <button id="soundBtn">🔊 সাউন্ড: চালু</button>
+  <button id="resetBtn">↺ নতুন খেলা</button>
+</div>
+
+<p class="help">
+  <kbd>←</kbd> <kbd>→</kbd> বা <kbd>A</kbd> <kbd>D</kbd> — প্যাডেল নাড়াও &nbsp;•&nbsp; মাউস / আঙুল টেনেও খেলা যাবে<br>
+  <kbd>Space</kbd> — বল ছাড়ো / বিরতি &nbsp;•&nbsp; <kbd>P</kbd> — বিরতি
+</p>
+<footer>HTML5 + Canvas + Vanilla JavaScript • GitHub Actions দিয়ে GitHub Pages-এ লাইভ</footer>
+
+<script>
+"use strict";
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const $ = id => document.getElementById(id);
+const COLORS = ['#f15bb5','#fee440','#00f5d4','#00bbf9','#9b5de5','#ff7b54'];
+
+let score=0, lives=3, level=1, running=false, paused=false, waiting=true, gameOver=false;
+let best = +(localStorage.getItem('neon-breaker-best')||0);
+let particles=[], bricks=[], shake=0;
+const paddle = {w:140,h:16,x:W/2-70,y:H-42,speed:9};
+const ball = {x:W/2,y:paddle.y-14,r:11,vx:0,vy:0,speed:6};
+const keys = {};
+
+let audio=null, soundOn=true;
+function beep(freq,dur=0.07,type='square',vol=0.05){
+  if(!soundOn) return;
+  try{
+    audio = audio || new (window.AudioContext||window.webkitAudioContext)();
+    const o=audio.createOscillator(), g=audio.createGain();
+    o.type=type; o.frequency.value=freq;
+    g.gain.setValueAtTime(vol,audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001,audio.currentTime+dur);
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime+dur);
+  }catch(e){}
+}
+
+function buildBricks(){
+  bricks=[];
+  const rows=Math.min(4+level,8), cols=10, gap=8, top=70, side=36;
+  const bw=(W-side*2-gap*(cols-1))/cols, bh=26;
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    // checker gaps appear from level 2 for variety
+    if(level>1 && (r+c)%7===3) continue;
+    bricks.push({x:side+c*(bw+gap),y:top+r*(bh+gap),w:bw,h:bh,color:COLORS[r%COLORS.length],alive:true,hp:(level>=3 && r===0)?2:1});
+  }
+}
+function resetBall(){
+  waiting=true;
+  ball.speed=5.5+level*0.7;
+  ball.x=paddle.x+paddle.w/2; ball.y=paddle.y-ball.r-2; ball.vx=0; ball.vy=0;
+}
+function launch(){
+  if(!waiting||gameOver) return;
+  waiting=false;
+  const a=(-60+Math.random()*40)*Math.PI/180; // up, slightly angled
+  ball.vx=Math.cos(a)*ball.speed; ball.vy=Math.sin(a)*ball.speed;
+  beep(520,.08,'square');
+}
+function updateHUD(){
+  $('score').textContent=score; $('best').textContent=best;
+  $('lives').textContent='❤'.repeat(Math.max(lives,0))||'—';
+  $('level').textContent=level;
+}
+function showOverlay(title,text,btn){
+  $('ovTitle').textContent=title; $('ovText').textContent=text; $('startBtn').textContent=btn;
+  $('overlay').classList.remove('hidden');
+}
+function hideOverlay(){ $('overlay').classList.add('hidden'); }
+
+function newGame(){
+  score=0; lives=3; level=1; gameOver=false; paused=false; particles=[];
+  paddle.x=W/2-paddle.w/2; buildBricks(); resetBall(); updateHUD();
+}
+function startGame(){
+  if(gameOver) newGame();
+  running=true; paused=false; hideOverlay(); launch();
+  $('pauseBtn').textContent='⏸ বিরতি';
+}
+function loseLife(){
+  lives--; shake=14; beep(140,.3,'sawtooth',.08); updateHUD();
+  if(lives<=0){
+    gameOver=true; running=false;
+    if(score>best){best=score;localStorage.setItem('neon-breaker-best',best);updateHUD();}
+    showOverlay('খেলা শেষ! 🎮',`তোমার স্কোর ${score}। সেরা স্কোর ${best}। আরেকবার চেষ্টা করবে?`,'↺ আবার খেলো');
+  } else {
+    resetBall();
+    showOverlay('ওহো! একটা জীবন গেল',`আর ${lives}টা জীবন বাকি। প্রস্তুত হলে বল ছাড়ো।`,'▶ বল ছাড়ো');
+    running=false;
+  }
+}
+function nextLevel(){
+  level++; beep(880,.15,'square'); setTimeout(()=>beep(1174,.2,'square'),120);
+  buildBricks(); resetBall(); updateHUD();
+  showOverlay(`লেভেল ${level}! 🚀`,'সব ইট ভেঙে ফেলেছো! এবার বল আরও দ্রুত ছুটবে।','▶ চলো যাই');
+  running=false;
+}
+function burst(x,y,color){
+  for(let i=0;i<16;i++){
+    const a=Math.random()*Math.PI*2, s=1+Math.random()*4;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color,r:2+Math.random()*3});
+  }
+}
+
+function step(){
+  if(keys.left) paddle.x-=paddle.speed;
+  if(keys.right) paddle.x+=paddle.speed;
+  paddle.x=Math.max(0,Math.min(W-paddle.w,paddle.x));
+
+  if(waiting){ ball.x=paddle.x+paddle.w/2; ball.y=paddle.y-ball.r-2; return; }
+
+  ball.x+=ball.vx; ball.y+=ball.vy;
+  if(ball.x<ball.r){ball.x=ball.r;ball.vx*=-1;beep(300,.05)}
+  if(ball.x>W-ball.r){ball.x=W-ball.r;ball.vx*=-1;beep(300,.05)}
+  if(ball.y<ball.r){ball.y=ball.r;ball.vy*=-1;beep(300,.05)}
+  if(ball.y-ball.r>H){ loseLife(); return; }
+
+  // paddle bounce — angle depends on where the ball lands
+  if(ball.vy>0 && ball.y+ball.r>=paddle.y && ball.y-ball.r<=paddle.y+paddle.h &&
+     ball.x>=paddle.x-ball.r && ball.x<=paddle.x+paddle.w+ball.r){
+    const rel=((ball.x-paddle.x)/paddle.w)*2-1;           // -1 .. 1
+    const angle=rel*(Math.PI/3);                            // up to 60°
+    ball.speed=Math.min(ball.speed+0.08,13);
+    ball.vx=Math.sin(angle)*ball.speed;
+    ball.vy=-Math.cos(angle)*ball.speed;
+    ball.y=paddle.y-ball.r-1;
+    beep(440,.06);
+  }
+
+  // brick collisions
+  for(const b of bricks){
+    if(!b.alive) continue;
+    if(ball.x+ball.r>b.x && ball.x-ball.r<b.x+b.w && ball.y+ball.r>b.y && ball.y-ball.r<b.y+b.h){
+      const overlapX=Math.min(ball.x+ball.r-b.x, b.x+b.w-(ball.x-ball.r));
+      const overlapY=Math.min(ball.y+ball.r-b.y, b.y+b.h-(ball.y-ball.r));
+      if(overlapX<overlapY) ball.vx*=-1; else ball.vy*=-1;
+      b.hp--;
+      burst(ball.x,ball.y,b.color);
+      if(b.hp<=0){ b.alive=false; score+=10*level; beep(660+Math.random()*220,.07); }
+      else { score+=5; beep(240,.07,'triangle'); }
+      if(score>best){best=score;localStorage.setItem('neon-breaker-best',best);}
+      updateHUD();
+      break;
+    }
+  }
+  if(bricks.every(b=>!b.alive)) nextLevel();
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function draw(){
+  ctx.save();
+  if(shake>0){ ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake); shake*=.85; if(shake<.5)shake=0; }
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#10102e'); g.addColorStop(1,'#070714');
+  ctx.fillStyle=g; ctx.fillRect(-20,-20,W+40,H+40);
+
+  // starfield dots
+  ctx.fillStyle='rgba(255,255,255,.35)';
+  for(let i=0;i<60;i++){ const x=(i*167)%W, y=(i*271)%H; ctx.fillRect(x,y,2,2); }
+
+  for(const b of bricks){
+    if(!b.alive) continue;
+    ctx.shadowColor=b.color; ctx.shadowBlur=14;
+    ctx.fillStyle=b.color; roundRect(b.x,b.y,b.w,b.h,6); ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.fillStyle='rgba(255,255,255,.35)'; roundRect(b.x+3,b.y+3,b.w-6,7,4); ctx.fill();
+    if(b.hp>1){ ctx.fillStyle='rgba(0,0,0,.45)'; ctx.font='bold 15px system-ui'; ctx.textAlign='center'; ctx.fillText('◆',b.x+b.w/2,b.y+b.h/2+5); }
+  }
+
+  // paddle
+  ctx.shadowColor='#00f5d4'; ctx.shadowBlur=20;
+  const pg=ctx.createLinearGradient(paddle.x,0,paddle.x+paddle.w,0);
+  pg.addColorStop(0,'#00bbf9'); pg.addColorStop(.5,'#00f5d4'); pg.addColorStop(1,'#00bbf9');
+  ctx.fillStyle=pg; roundRect(paddle.x,paddle.y,paddle.w,paddle.h,9); ctx.fill();
+  ctx.shadowBlur=0;
+
+  // ball
+  ctx.shadowColor='#fee440'; ctx.shadowBlur=24;
+  ctx.fillStyle='#fff7ae'; ctx.beginPath(); ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2); ctx.fill();
+  ctx.shadowBlur=0;
+
+  // particles
+  particles=particles.filter(p=>p.life>0);
+  for(const p of particles){
+    p.x+=p.vx; p.y+=p.vy; p.vy+=.12; p.life-=.03;
+    ctx.globalAlpha=Math.max(p.life,0); ctx.fillStyle=p.color;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  ctx.restore();
+}
+function loop(){
+  if(running && !paused) step();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// input
+addEventListener('keydown',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key)) keys.left=true;
+  if(['ArrowRight','d','D'].includes(e.key)) keys.right=true;
+  if(e.key===' '){ e.preventDefault(); if(!running) startGame(); else if(waiting) launch(); else togglePause(); }
+  if(e.key==='p'||e.key==='P') togglePause();
+});
+addEventListener('keyup',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key)) keys.left=false;
+  if(['ArrowRight','d','D'].includes(e.key)) keys.right=false;
+});
+function pointerX(e){
+  const r=canvas.getBoundingClientRect();
+  const cx=(e.touches?e.touches[0].clientX:e.clientX);
+  return (cx-r.left)/r.width*W;
+}
+canvas.addEventListener('mousemove',e=>{ paddle.x=Math.max(0,Math.min(W-paddle.w,pointerX(e)-paddle.w/2)); });
+canvas.addEventListener('touchmove',e=>{ e.preventDefault(); paddle.x=Math.max(0,Math.min(W-paddle.w,pointerX(e)-paddle.w/2)); },{passive:false});
+canvas.addEventListener('click',()=>{ if(running&&waiting) launch(); });
+
+function togglePause(){
+  if(!running) return;
+  paused=!paused;
+  $('pauseBtn').textContent=paused?'▶ চালিয়ে যাও':'⏸ বিরতি';
+  if(paused) showOverlay('বিরতি ⏸','একটু জিরিয়ে নাও। প্রস্তুত হলে আবার শুরু করো।','▶ চালিয়ে যাও');
+  else hideOverlay();
+}
+$('startBtn').addEventListener('click',()=>{ if(paused){togglePause();} else startGame(); });
+$('pauseBtn').addEventListener('click',togglePause);
+$('resetBtn').addEventListener('click',()=>{ newGame(); running=false; showOverlay('নতুন খেলা','স্কোর আর লেভেল রিসেট হয়েছে। প্রস্তুত?','▶ খেলা শুরু করো'); });
+$('soundBtn').addEventListener('click',e=>{ soundOn=!soundOn; e.target.textContent=soundOn?'🔊 সাউন্ড: চালু':'🔇 সাউন্ড: বন্ধ'; });
+
+newGame();
+loop();
+</script>
+</body>
+</html>
