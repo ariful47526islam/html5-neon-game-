@@ -27,6 +27,24 @@
   .controls button{padding:10px 22px;font-size:15px;background:var(--panel);color:var(--text);border:1px solid #2c2c55;box-shadow:none}
   .help{color:var(--muted);margin-top:14px;font-size:14px;text-align:center;line-height:1.7}
   kbd{background:#1d1d3d;border:1px solid #38386a;border-bottom-width:3px;border-radius:6px;padding:1px 7px;font-family:inherit}
+  .name-form{display:none;gap:8px;flex-wrap:wrap;justify-content:center}
+  .name-form.show{display:flex}
+  .name-form input{font:inherit;padding:12px 16px;border-radius:999px;border:1px solid #38386a;background:#0b0b20;color:var(--text);outline:none;min-width:min(240px,70vw);text-align:center}
+  .name-form input:focus{border-color:var(--neon);box-shadow:0 0 0 3px rgba(0,245,212,.2)}
+  .name-form button{padding:12px 24px;font-size:15px}
+  .board{width:min(640px,100%);margin-top:22px;background:var(--panel);border:1px solid #2c2c55;border-radius:16px;padding:18px 20px;box-shadow:0 0 30px rgba(241,91,181,.12)}
+  .board h2{font-size:22px;text-align:center;margin-bottom:4px}
+  .board .note{color:var(--muted);font-size:13px;text-align:center;margin-bottom:12px}
+  .board ol{list-style:none}
+  .board li{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px}
+  .board li:nth-child(odd){background:rgba(255,255,255,.04)}
+  .board li.me{background:rgba(0,245,212,.14);outline:1px solid rgba(0,245,212,.45)}
+  .board .rank{font-size:18px;width:34px;text-align:center;flex:none}
+  .board .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .board .meta{color:var(--muted);font-size:13px;flex:none}
+  .board .pts{color:var(--yellow);font-weight:800;font-size:17px;min-width:56px;text-align:right;flex:none}
+  .board .empty{color:var(--muted);text-align:center;padding:14px 0}
+  .board .clear{display:block;margin:12px auto 0;padding:8px 18px;font-size:13px;background:transparent;color:var(--muted);border:1px solid #2c2c55;box-shadow:none}
   footer{margin-top:18px;color:#6d6d96;font-size:13px}
 </style>
 </head>
@@ -46,6 +64,10 @@
   <div class="overlay" id="overlay">
     <h2 id="ovTitle">খেলতে প্রস্তুত?</h2>
     <p id="ovText">প্যাডেল দিয়ে বল ঠেকাও, রঙিন ইটগুলো ভাঙো। বল নিচে পড়ে গেলে একটা জীবন যাবে। লেভেল বাড়লে বলের গতি বাড়বে!</p>
+    <div class="name-form" id="nameForm">
+      <input id="playerName" type="text" maxlength="20" placeholder="তোমার নাম লেখো" autocomplete="nickname">
+      <button id="saveScoreBtn" type="button">🏆 লিডারবোর্ডে সেভ করো</button>
+    </div>
     <button id="startBtn">▶ খেলা শুরু করো</button>
   </div>
 </div>
@@ -55,6 +77,14 @@
   <button id="soundBtn">🔊 সাউন্ড: চালু</button>
   <button id="resetBtn">↺ নতুন খেলা</button>
 </div>
+
+<section class="board" aria-label="লিডারবোর্ড">
+  <h2>🏆 লিডারবোর্ড</h2>
+  <p class="note">সেরা ১০ স্কোর — এই ডিভাইসের ব্রাউজারে সেভ থাকে</p>
+  <ol id="boardList"></ol>
+  <p class="empty" id="boardEmpty">এখনো কোনো স্কোর নেই। খেলা শেষ করে নাম দিয়ে প্রথম স্কোরটা সেভ করো!</p>
+  <button class="clear" id="clearBoardBtn" type="button">লিডারবোর্ড মুছে ফেলো</button>
+</section>
 
 <p class="help">
   <kbd>←</kbd> <kbd>→</kbd> বা <kbd>A</kbd> <kbd>D</kbd> — প্যাডেল নাড়াও &nbsp;•&nbsp; মাউস / আঙুল টেনেও খেলা যাবে<br>
@@ -72,6 +102,46 @@ const COLORS = ['#f15bb5','#fee440','#00f5d4','#00bbf9','#9b5de5','#ff7b54'];
 
 let score=0, lives=3, level=1, running=false, paused=false, waiting=true, gameOver=false;
 let best = +(localStorage.getItem('neon-breaker-best')||0);
+let scoreSaved=false, lastSavedId=null;
+const BOARD_KEY='neon-breaker-leaderboard';
+function loadBoard(){
+  try{
+    const rows=JSON.parse(localStorage.getItem(BOARD_KEY)||'[]');
+    return Array.isArray(rows)?rows.filter(r=>r&&typeof r.score==='number'):[];
+  }catch(e){ return []; }
+}
+function renderBoard(){
+  const rows=loadBoard().sort((a,b)=>b.score-a.score||a.date-b.date).slice(0,10);
+  const list=$('boardList'); list.textContent='';
+  $('boardEmpty').style.display=rows.length?'none':'block';
+  $('clearBoardBtn').style.display=rows.length?'block':'none';
+  const medals=['🥇','🥈','🥉'];
+  rows.forEach((r,i)=>{
+    const li=document.createElement('li');
+    if(r.id===lastSavedId) li.className='me';
+    const rank=document.createElement('span'); rank.className='rank'; rank.textContent=medals[i]||(i+1)+'.';
+    const who=document.createElement('span'); who.className='who'; who.textContent=r.name||'খেলোয়াড়';
+    const meta=document.createElement('span'); meta.className='meta';
+    meta.textContent='লেভেল '+(r.level||1)+' • '+new Date(r.date).toLocaleDateString('bn-BD');
+    const pts=document.createElement('span'); pts.className='pts'; pts.textContent=r.score;
+    li.append(rank,who,meta,pts); list.appendChild(li);
+  });
+}
+function saveToBoard(){
+  if(scoreSaved||score<=0) return;
+  const name=($('playerName').value||'').trim().slice(0,20)||'খেলোয়াড়';
+  localStorage.setItem('neon-breaker-player',name);
+  const entry={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),name,score,level,date:Date.now()};
+  const rows=loadBoard(); rows.push(entry);
+  rows.sort((a,b)=>b.score-a.score||a.date-b.date);
+  localStorage.setItem(BOARD_KEY,JSON.stringify(rows.slice(0,50)));
+  lastSavedId=entry.id; scoreSaved=true;
+  $('nameForm').classList.remove('show');
+  const rank=rows.findIndex(r=>r.id===entry.id)+1;
+  $('ovText').textContent='সেভ হয়েছে! তুমি লিডারবোর্ডে #'+rank+' নম্বরে আছো, স্কোর '+score+'।';
+  renderBoard(); beep(990,.15,'square');
+  document.querySelector('.board').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
 let particles=[], bricks=[], shake=0;
 const paddle = {w:140,h:16,x:W/2-70,y:H-42,speed:9};
 const ball = {x:W/2,y:paddle.y-14,r:11,vx:0,vy:0,speed:6};
@@ -119,12 +189,13 @@ function updateHUD(){
 }
 function showOverlay(title,text,btn){
   $('ovTitle').textContent=title; $('ovText').textContent=text; $('startBtn').textContent=btn;
+  $('nameForm').classList.remove('show');
   $('overlay').classList.remove('hidden');
 }
 function hideOverlay(){ $('overlay').classList.add('hidden'); }
 
 function newGame(){
-  score=0; lives=3; level=1; gameOver=false; paused=false; particles=[];
+  score=0; lives=3; level=1; gameOver=false; paused=false; particles=[]; scoreSaved=false; lastSavedId=null; renderBoard();
   paddle.x=W/2-paddle.w/2; buildBricks(); resetBall(); updateHUD();
 }
 function startGame(){
@@ -137,7 +208,12 @@ function loseLife(){
   if(lives<=0){
     gameOver=true; running=false;
     if(score>best){best=score;localStorage.setItem('neon-breaker-best',best);updateHUD();}
-    showOverlay('খেলা শেষ! 🎮',`তোমার স্কোর ${score}। সেরা স্কোর ${best}। আরেকবার চেষ্টা করবে?`,'↺ আবার খেলো');
+    showOverlay('খেলা শেষ! 🎮',`তোমার স্কোর ${score}। সেরা স্কোর ${best}। নাম দিয়ে স্কোরটা লিডারবোর্ডে সেভ করো!`,'↺ আবার খেলো');
+    if(score>0 && !scoreSaved){
+      $('playerName').value=localStorage.getItem('neon-breaker-player')||'';
+      $('nameForm').classList.add('show');
+      setTimeout(()=>$('playerName').focus(),50);
+    }
   } else {
     resetBall();
     showOverlay('ওহো! একটা জীবন গেল',`আর ${lives}টা জীবন বাকি। প্রস্তুত হলে বল ছাড়ো।`,'▶ বল ছাড়ো');
@@ -256,6 +332,7 @@ function loop(){
 
 // input
 addEventListener('keydown',e=>{
+  if(e.target && e.target.tagName==='INPUT') return;
   if(['ArrowLeft','a','A'].includes(e.key)) keys.left=true;
   if(['ArrowRight','d','D'].includes(e.key)) keys.right=true;
   if(e.key===' '){ e.preventDefault(); if(!running) startGame(); else if(waiting) launch(); else togglePause(); }
@@ -285,6 +362,13 @@ $('startBtn').addEventListener('click',()=>{ if(paused){togglePause();} else sta
 $('pauseBtn').addEventListener('click',togglePause);
 $('resetBtn').addEventListener('click',()=>{ newGame(); running=false; showOverlay('নতুন খেলা','স্কোর আর লেভেল রিসেট হয়েছে। প্রস্তুত?','▶ খেলা শুরু করো'); });
 $('soundBtn').addEventListener('click',e=>{ soundOn=!soundOn; e.target.textContent=soundOn?'🔊 সাউন্ড: চালু':'🔇 সাউন্ড: বন্ধ'; });
+$('saveScoreBtn').addEventListener('click',saveToBoard);
+$('playerName').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); saveToBoard(); } });
+$('clearBoardBtn').addEventListener('click',()=>{
+  if(confirm('লিডারবোর্ডের সব স্কোর মুছে ফেলবে?')){
+    localStorage.removeItem(BOARD_KEY); lastSavedId=null; renderBoard();
+  }
+});
 
 newGame();
 loop();
